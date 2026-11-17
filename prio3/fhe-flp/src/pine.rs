@@ -488,6 +488,19 @@ impl PineTask {
         Sha256::digest(bytes).into()
     }
 
+    /// Signed by the client and independently reconstructed from admission
+    /// copies. Ring dimensions are powers of two >= 8, so each component
+    /// begins at a byte boundary in the canonical element-major encoding.
+    fn admission_statement(&self, commitment: &[u8; 32], copies: &[u8]) -> [u8; 32] {
+        let mut h = Sha256::new();
+        h.update(b"fhe-flp/2 pine signed admission components");
+        h.update(commitment);
+        for ct in copies.chunks_exact(self.fresh_len()) {
+            h.update(&ct[self.fresh_len() / 2..]);
+        }
+        h.finalize().into()
+    }
+
     /// The digests of the three parts of a report's body.
     fn part_digests(&self, body: &[u8]) -> [[u8; 32]; 3] {
         [PART_GRADIENT, PART_WRAPAROUND, PART_PROOFS].map(|part| Self::digest(&body[self.part_range(part)]))
@@ -837,7 +850,7 @@ impl<'a> PineClient<'a> {
         let commitment = task.commitment(&self.key, &body[..NONCE_LEN], &task.part_digests(body));
         let mut report = body.to_vec();
         report.extend(self.signing.verifying_key().as_bytes());
-        report.extend(self.signing.sign(&commitment).to_bytes());
+        report.extend(self.signing.sign(&task.admission_statement(&commitment, &body[NONCE_LEN..])).to_bytes());
         Ok(report)
     }
 
@@ -1006,7 +1019,7 @@ impl<'a> PineEvaluator<'a> {
             .ok_or_else(|| Error::Protocol("the report's identity is not authorized".into()))?;
         let digests = task.part_digests(body);
         let commitment = task.commitment(&self.key, nonce, &digests);
-        verify_signature(&identity, &commitment, &seal[32..])?;
+        verify_signature(&identity, &task.admission_statement(&commitment, &body[NONCE_LEN..]), &seal[32..])?;
 
         let meta = self.reference.meta()?;
         let mut cts = Vec::with_capacity(task.ciphertexts_per_report());
@@ -1147,6 +1160,7 @@ enum State {
         batch: [u8; BATCH_LEN],
         accepted: u64,
         verdicts: [u8; 32],
+        expected_c1: Vec<Vec<u64>>,
     },
 }
 
@@ -1282,7 +1296,6 @@ impl<'a> PineCollector<'a> {
             let nonce = &entry[4..4 + NONCE_LEN];
             let digest = |i: usize| -> [u8; 32] { entry[4 + NONCE_LEN + 32 * i..4 + NONCE_LEN + 32 * (i + 1)].try_into().expect("length checked") };
             let commitment = task.commitment(&self.key, nonce, &[digest(0), digest(1), digest(2)]);
-            verify_signature(identity, &commitment, &entry[ENTRY_LEN - 64..])?;
             cohort.push((identity, nonce));
             commitments.push(commitment);
         }
@@ -1290,12 +1303,14 @@ impl<'a> PineCollector<'a> {
             return Err(Error::Protocol("a nonce appears twice in the request".into()));
         }
         let fresh = self.reference.meta()?;
-        for report in ciphertexts.chunks(task.check_len()) {
+        for (i, report) in ciphertexts.chunks_exact(task.check_len()).enumerate() {
             let (copies, elements) = task.split_check(report);
             for bytes in copies.chunks(task.fresh_len()) {
                 task.fresh_codec.unpack(bytes, 2, task.ring)?;
             }
             task.preflight(elements)?;
+            let entry = &entries[i * ENTRY_LEN..(i + 1) * ENTRY_LEN];
+            verify_signature(cohort[i].0, &task.admission_statement(&commitments[i], copies), &entry[ENTRY_LEN - 64..])?;
         }
 
         self.ledger.reserve("batch", &batch)?;
@@ -1335,7 +1350,31 @@ impl<'a> PineCollector<'a> {
         }
         self.accepted = Some(accepted);
         if accepted >= u64::from(task.descriptor.min_accepted) {
+            // Both admission masking and final flooding change only c0. The
+            // second component therefore survives the sum and the public,
+            // componentwise modulus reduction. Save only its reduced residues.
+            let mut expected_c1 = Vec::with_capacity(task.output_blocks());
+            for block in 0..task.output_blocks() {
+                let mut sum = None;
+                for (i, report) in ciphertexts.chunks_exact(task.check_len()).enumerate() {
+                    if verdicts[i / 8] & (1 << (i % 8)) == 0 {
+                        continue;
+                    }
+                    let offset = block * task.fresh_len();
+                    let bytes = &report[offset..offset + task.fresh_len()];
+                    let residues = task.fresh_codec.unpack(bytes, 2, task.ring)?;
+                    let copy = task.ctx.build_ciphertext(&self.reference, &fresh, &residues)?;
+                    sum = Some(match sum {
+                        None => copy,
+                        Some(previous) => task.ctx.add(&previous, &copy)?,
+                    });
+                }
+                let sum = sum.ok_or_else(|| Error::Protocol("no accepted gradient".into()))?;
+                let reduced = task.ctx.mod_reduce(&sum, fresh.num_towers - 1)?;
+                expected_c1.push(reduced.export_residues()?[task.ring..].to_vec());
+            }
             self.state = State::Checked {
+                expected_c1,
                 batch,
                 accepted,
                 verdicts: task.verdict_hash(&self.key, &batch, commitments.iter(), &verdicts),
@@ -1377,16 +1416,21 @@ impl<'a> PineCollector<'a> {
         }
         let (header, ciphertexts) = request.split_at(AGGREGATE_HEADER);
         let count = u64::from_le_bytes(header[BATCH_LEN + 32..].try_into().expect("length checked"));
-        match &self.state {
-            State::Checked { batch, accepted, verdicts }
-                if batch[..] == header[..BATCH_LEN] && verdicts[..] == header[BATCH_LEN..BATCH_LEN + 32] && *accepted == count => {}
+        let expected_c1 = match &self.state {
+            State::Checked { batch, accepted, verdicts, expected_c1 }
+                if batch[..] == header[..BATCH_LEN] && verdicts[..] == header[BATCH_LEN..BATCH_LEN + 32] && *accepted == count => expected_c1,
             _ => {
                 return Err(Error::Protocol(
                     "the aggregate does not cover the batch, the verdicts and the reports just accepted".into(),
                 ));
             }
+        };
+        for (bytes, expected) in ciphertexts.chunks_exact(task.reduced_len()).zip(expected_c1) {
+            let residues = task.reduced_codec.unpack(bytes, 2, task.ring)?;
+            if &residues[task.ring..] != expected.as_slice() {
+                return Err(Error::Protocol("aggregate second component differs from the accepted admission copies".into()));
+            }
         }
-        task.preflight(ciphertexts)?;
         self.ledger.reserve("release", &header[..BATCH_LEN])?;
         self.state = State::Idle;
         let mut sum = Vec::with_capacity(task.descriptor.params.dimension);

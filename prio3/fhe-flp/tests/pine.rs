@@ -576,7 +576,13 @@ fn a_cohort_the_clients_did_not_sign_is_refused_before_anything_is_decrypted() {
         edit(&mut r);
         r
     };
+    let fresh_len = (task.report_len() - SEAL - 16) / task.ciphertexts_per_report();
+    let first_copy = entry(2).end;
     let variants: Vec<(&str, Vec<u8>, &str)> = vec![
+        ("an admission component from another block", patched(&|r| {
+            let end = first_copy + 2 * fresh_len;
+            r.copy_within(end - fresh_len / 2..end, first_copy + fresh_len / 2);
+        }), "signature"),
         ("a signature bit", patched(&|r| r[entry(1).end - 1] ^= 1), "signature"),
         ("a part digest", patched(&|r| r[entry(1).start + 20] ^= 1), "signature"),
         ("a nonce", patched(&|r| r[entry(1).start + 4] ^= 1), "signature"),
@@ -604,7 +610,7 @@ fn a_cohort_the_clients_did_not_sign_is_refused_before_anything_is_decrypted() {
     for (name, variant, reason) in &variants {
         assert_ne!(variant, &request);
         assert!(refusal(collector.check(variant)).contains(reason), "{name}");
-        assert_eq!(collector.decryptions(), 0, "{name}");
+        assert_eq!(collector.secret_key_operations(), 0, "{name}");
     }
     let verdicts = collector.check(&request).unwrap();
     assert_eq!(verdicts, vec![0b111]);
@@ -682,16 +688,9 @@ fn below_the_release_threshold_nothing_is_released() {
     assert!(collector.abandon().is_err(), "the batch was closed by the check");
 }
 
-/// A limit, not a protection. The cohort is authenticated, the computation
-/// is not: the collector cannot tell whether the ciphertexts it decrypts
-/// were computed from the signed reports. Here an evaluator that deviates
-/// sends, with the header of the honest aggregate request, a ciphertext
-/// summing a report the collector never checked; the collector decrypts it
-/// and releases that sum. This test passing means the attack succeeds.
-/// Refusing it before decryption needs a proof of the evaluator's
-/// computation, which does not exist here (`PINE-REPAIR-STATUS.md`).
+/// Replacing the complete aggregate from an unrelated encryption changes c1.
 #[test]
-fn known_limit_an_evaluator_that_deviates_can_substitute_the_sum() {
+fn unrelated_aggregate_is_rejected_before_secret_key_use() {
     let (task, keys) = task(20, 14, 2);
     let dir = TempDir::new();
     let (mut collector, pk) = PineCollector::new(&task, dir.path()).unwrap();
@@ -711,11 +710,10 @@ fn known_limit_an_evaluator_that_deviates_can_substitute_the_sum() {
     let mut substitute = second.aggregate_request(&[1]).unwrap();
     substitute[..72].copy_from_slice(&aggregate[..72]);
 
-    let before = collector.decryptions();
-    let released = collector.unshard(&substitute).unwrap();
-    assert!(collector.decryptions() > before);
-    assert_eq!(released, expected(task.shape(), &[&other]));
-    assert_ne!(released, expected(task.shape(), &[&honest]));
+    let before = collector.secret_key_operations();
+    assert!(collector.unshard(&substitute).is_err());
+    assert_eq!(collector.secret_key_operations(), before);
+    assert_eq!(collector.unshard(&aggregate).unwrap(), expected(task.shape(), &[&honest]));
 }
 
 /// Adds `p * 2^log2` to every residue of the first element of a ciphertext

@@ -170,13 +170,11 @@ primes on polynomials of degree 8192.
 
 ### Status
 
-**No proof system is instantiated. Nothing is verified.** No choice is
-made here between candidate systems: that needs the properties the guide
-lists (knowledge soundness, zero knowledge, setup, post-quantum or not)
-and a measured cost on these relations, neither of which exists. What
-was deliberately not done: sending the collector reports, or accepting a
-hash, a signature of the evaluator, a count or a batch identifier as
-evidence of computation.
+The collector still lacks an execution proof for both relations. The standalone
+RISC Zero guest in `proofs/accepted-sum` checks the componentwise fresh sum of
+private gradient ciphertexts. Its journal binds the dimensions, moduli, hashes
+of the input blocks, and hash of the sum. It has no admission, masking, flooding,
+or modulus-switch logic. Neither collector entry point uses this receipt.
 
 **What the reactions give an evaluator that deviates (experiment E2).**
 The collector answers one bit per report: admitted and accepted, or not.
@@ -194,11 +192,17 @@ used for several tasks accumulates them. Until section 5 exists, treat
 the collector's key as exposed to an evaluator that deviates, and use a
 fresh key per task.
 
-Gate (the substituted sum refused before decryption): **not met.**
-`known_limit_an_evaluator_that_deviates_can_substitute_the_sum` still
-passes, which means the attack still succeeds. The decryption counter the
-gate asks for exists (`PineCollector::decryptions`) and is used by every
-refusal test that can be refused today.
+The client now signs a domain-separated digest covering the report commitment
+and the second components of its fresh ciphertexts. This wire change requires
+clients to generate fresh signatures. The collector verifies these signatures on
+the masked admission copies before measuring any phases. It sums the accepted
+copies for each gradient block and checks the reduced second component before
+reserving the release or opening any coordinate.
+
+The unrelated-aggregate regression checks rejection with zero additional
+secret-key operations, followed by successful release of the genuine aggregate.
+The first component, masks, flooding and verifier rows still require a verified
+computation relation. The malicious-evaluator security gate remains open.
 
 ## 6. Randomness and ciphertext privacy
 
@@ -257,8 +261,8 @@ analysed (the verdict bits themselves are the documented reaction).
 
 | Guide item | Evidence |
 |---|---|
-| 1. another valid aggregate relabelled with the checked batch and count | **Accepted** (`known_limit_...`). Not repaired |
-| 2. modified check ciphertext or verifier row | Not detectable without section 5. A modified final ciphertext likewise. A modified accepted set changes the verdict hash: refused, no decryption |
+| 1. another valid aggregate relabelled with the checked batch and count | Refused before secret-key use (`unrelated_aggregate_is_rejected_before_secret_key_use`) |
+| 2. modified check ciphertext or verifier row | A changed admission second component fails signature verification. Verifier rows and the first component still lack a computation proof. A modified accepted set changes the verdict hash: refused, no decryption |
 | 3. reordered, duplicated, substituted reports | Refused, no decryption (`a_cohort_...`). Omitted reports: accepted by design |
 | 4. same nonce in another round, key; same ciphertext under another nonce | Refused by the evaluator (signature) and rejected by the proofs when re-signed (`a_cohort_...`, `parts_of_other_reports_...`). Another *profile* (parameters) changes the task hash the same way; not tested separately |
 | 5. G/W/P mix-and-match, re-encryption, off-support coefficients | `parts_of_other_reports_...`, `coefficients_outside_the_layout_change_nothing` |

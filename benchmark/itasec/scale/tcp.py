@@ -14,8 +14,13 @@ import seal as s
 
 import packed as p
 
-NREPORTS = 128
-REPEATS = 3
+SUSTAINED = "--sustained" in sys.argv
+NREPORTS = 1024 if SUSTAINED else 128
+REPEATS = 10 if SUSTAINED else 3
+
+
+def mixed(rep):
+    return not SUSTAINED or rep % 2 == 1
 
 
 def pair():
@@ -71,7 +76,7 @@ def client(folder, tx, channel):
         t = clock()
         upload = 0
         for i in range(NREPORTS):
-            bits, _ = p.sample("SumVec", i, rep, True)
+            bits, _ = p.sample("SumVec", i, rep, mixed(rep))
             upload += send(tx, encryptor.encrypt(p.pack([0] * (8 * i) + bits)))
         channel.send((clock() - t, upload, peak()))
 
@@ -106,7 +111,8 @@ def main(folder):
     key.create_public_key().save(str(folder / "public"))
     key.create_relin_keys().save(str(folder / "relin"))
     gk = s.GaloisKeys()
-    key.create_galois_keys([1, 2, 4, 8, 16, 32, 64, 128, 256, 512, -1, -2, -4], gk)
+    steps = [1 << j for j in range((8 * NREPORTS).bit_length() - 1)]
+    key.create_galois_keys(steps + [-1, -2, -4], gk)
     gk.save(str(folder / "rot"))
     del gk
     sizes = [(folder / k).stat().st_size for k in ("public", "relin", "rot")]
@@ -129,13 +135,14 @@ def main(folder):
         setup = clock() - t
         out = csv.writer(sys.stdout, lineterminator="\n")
         out.writerow(
-            ["rep", "setup_s", "public_bytes", "relin_bytes", "rotation_bytes", "elapsed_s", "client_send_s", "upload_bytes", "client_kib", "validate_reduce_s", "output_bytes", "server_kib", "collector_kib", "noise_bits", "sum0", "sum1"]
+            ["rep", "setup_s", "public_bytes", "relin_bytes", "rotation_bytes", "elapsed_s", "client_send_s", "upload_bytes", "client_kib", "validate_reduce_s", "output_bytes", "server_kib", "collector_kib", "noise_bits", "sum0", "sum1"] + (["n", "invalid", "stream_s"] if SUSTAINED else [])
         )
+        stream_start = clock()
         for rep in range(REPEATS):
-            # Independent integer oracle. Every fifth report contains a 2.
+            # Independent integer oracle. In mixed batches every fifth report contains a 2.
             expected = [0] * p.N
             for i in range(NREPORTS):
-                if i % 5:
+                if not mixed(rep) or i % 5:
                     expected[0] += (i * 7 + rep) % 16
                     expected[4] += (i * 3 + rep * 5) % 16
             t = clock()
@@ -158,6 +165,7 @@ def main(folder):
                     noise,
                     got[0],
                     got[4],
+                    *([NREPORTS, (NREPORTS + 4) // 5 if mixed(rep) else 0, clock() - stream_start] if SUSTAINED else []),
                 ]
             )
             sys.stdout.flush()

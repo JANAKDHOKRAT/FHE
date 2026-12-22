@@ -58,12 +58,37 @@ where
     assert_eq!(got, expected);
     println!("{task},{rep},{n},{client},{servers},{collector},{upload},{exchange},{output}");
 }
+fn sum_vec(n: usize, rep: usize) {
+    run(
+        Prio3SumVec::new_sum_vec(2, 15, 2, 2).unwrap(),
+        "SumVec",
+        rep,
+        (0..n)
+            .map(|i| {
+                vec![
+                    ((7 * i + rep) % 16) as u128,
+                    ((3 * i + 5 * rep) % 16) as u128,
+                ]
+            })
+            .collect(),
+        vec![
+            (0..n).map(|i| ((7 * i + rep) % 16) as u128).sum(),
+            (0..n).map(|i| ((3 * i + 5 * rep) % 16) as u128).sum(),
+        ],
+    );
+}
+
 fn main() {
     println!("task,rep,n,client,servers,collector,upload_bytes,exchange_bytes,output_bytes");
+    if std::env::args().nth(1).as_deref() == Some("--sustained") {
+        for rep in 0..10 {
+            sum_vec(1024, rep);
+        }
+        return;
+    }
     for rep in 0..3 {
         for n in [8, 16, 32, 64, 128] {
             let a = |i: usize| (7 * i + rep) % 16;
-            let b = |i: usize| (3 * i + 5 * rep) % 16;
             run(
                 Prio3Count::new_count(2).unwrap(),
                 "Count",
@@ -78,16 +103,7 @@ fn main() {
                 (0..n).map(|i| a(i) as u64).collect(),
                 (0..n).map(|i| a(i) as u64).sum(),
             );
-            run(
-                Prio3SumVec::new_sum_vec(2, 15, 2, 2).unwrap(),
-                "SumVec",
-                rep,
-                (0..n).map(|i| vec![a(i) as u128, b(i) as u128]).collect(),
-                vec![
-                    (0..n).map(|i| a(i) as u128).sum(),
-                    (0..n).map(|i| b(i) as u128).sum(),
-                ],
-            );
+            sum_vec(n, rep);
             run(
                 Prio3Histogram::new_histogram(2, 4, 2).unwrap(),
                 "Histogram",

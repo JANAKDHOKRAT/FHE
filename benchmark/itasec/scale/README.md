@@ -1,4 +1,5 @@
 # Independent encrypted reports at batch sizes 8–128
+[Follow-up study with 10,240 encrypted SumVec reports](sustained/results.md)
 
 [Measured results](data/results.md) · [Summary CSV](data/summary.csv) · [Rust comparison](measure.rs) · [Local TCP experiment](tcp.py)
 

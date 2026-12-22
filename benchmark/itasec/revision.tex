@@ -1,0 +1,111 @@
+% Standalone supplement. The body can also be inserted with \input.
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,microtype}
+\begin{document}
+\begin{center}
+{\Large\bfseries Cost and Trust Trade-offs of FHE-Based Private Aggregation}\\[6pt]
+{\large Packed BFV validation and the evaluator's trust boundary}
+\end{center}
+
+\section*{What changes when one service validates reports?}
+Consider a hospital network that wants a count of patients who meet a criterion.
+Each hospital submits one encrypted bit per eligible patient. A value of 2 would
+give one report twice the intended weight. The evaluator must decide whether to
+include that report while keeping both the bit and the decision encrypted.
+The collector should learn only the authorised total.
+
+In a two-aggregator Prio3 deployment, clients split their inputs and the
+aggregators cooperate to check them. Under the protocol's privacy assumptions,
+one honest aggregator can preserve input privacy even if the other deviates.
+Our design removes the online exchange between those aggregators. It still
+requires two independent roles. The evaluator sees each ciphertext and follows
+the prescribed computation. The collector controls the secret key and follows
+the release policy. Both may try to infer information from their views, and
+we assume they do not collude.
+
+This change matters even without collusion. A dishonest evaluator could forward
+one patient's ciphertext as a total. A collector that decrypts it would learn
+the patient's bit. The ciphertext alone certifies neither batch size nor
+membership. The collector also cannot detect omissions, duplicates or skipped
+validation from the decrypted total. A deployment that must tolerate such
+behaviour would need an independently authenticated batch and a way to verify
+the computation against that batch before decryption. A minimum cohort rule
+alone cannot establish which reports were included.
+
+\section*{How an encrypted check becomes a contribution}
+For Count, the expression $x(x-1)$ vanishes exactly for the two permitted
+values in a prime field. For Sum, a client sends bits with public weights,
+and SumVec repeats this encoding for each entry. For Histogram, checking bits
+alone would admit $(1,1,0,0)$. Its extra residual $\sum_j x_j-1$ detects
+the second vote. Conversely, $(2,-1,0,0)$ has the right sum but fails the
+bit checks. All constraints must apply to the same report. If any entry of
+a vector fails, the whole report should contribute zero.
+
+Let $e_j$ denote these residuals. The evaluator needs an encrypted switch
+that equals one when a residual vanishes. Fermat's theorem gives
+$Z(e)=1-e^{p-1}$ over $\mathbb F_p$. The deterministic switch is
+$\prod_j Z(e_j)$. The randomised switch is
+\[
+  \prod_{h=1}^t Z\!\left(\sum_j r_{hj} e_j\right).
+\]
+After receiving each report the evaluator draws fresh independent uniform
+field coefficients. For a fixed nonzero residual vector each inner sum is
+uniform, so the probability of accepting that report is $p^{-t}$, assuming
+correct FHE evaluation. Across $Q$ invalid reports the union bound is
+$\min(1,Qp^{-t})$. With $p=65537$ and $t=2$ this gives approximately
+$2.33\times10^{-10}$ per invalid report. This is roughly 32 bits of
+statistical soundness, separate from the encryption security parameter.
+
+\newpage
+\section*{What the implementation checks}
+The evaluator isolates the switch in slot zero, copies it across the active
+slots using rotations and additions, and multiplies it into the report.
+For Sum and SumVec the evaluator then weights and adds the bits within each
+block. A final plaintext mask clears every slot outside the specified output.
+This prevents the collector from also receiving bit frequencies or partial
+sums in unused slots. The collector decrypts the resulting batch total.
+
+These predicates cover incorrectly encoded values in well-formed encryptions
+under the designated key and parameters. They provide no assurance that
+arbitrary bytes, ciphertexts formed under another key, or ciphertexts with
+excessive noise are safe to evaluate or decrypt. An active-client deployment
+would require authenticated parameters, checked deserialisation, appropriate
+assurance of well-formed encryption and a restricted decryption interface.
+The prototype provides no such protocol. Validity also leaves truthful
+reporting, duplicate identities and privacy across overlapping releases to
+separate controls.
+
+\section*{Experimental design}
+We used Microsoft SEAL through \texttt{seal-python} 4.4.0 with BFV, polynomial
+degree $32768$, plaintext modulus $65537$ and the default 128-bit security
+profile. The coefficient modulus has fifteen 55-bit primes and one 56-bit
+special prime. Each zero test uses sixteen squarings. We relinearise after
+each ciphertext product and drop one modulus prime after every second
+squaring. Each client encrypts one report in consecutive slots of one
+ciphertext. Count uses one slot, Sum four ($M=15$), SumVec eight
+(two entries with $M=15$), and Histogram four. The largest possible valid
+scalar total is $4\cdot15=60$, well below the field modulus.
+
+Packing changes the comparison. A single chain of squarings tests all bit
+residuals in parallel. Deterministic validation combines these decisions
+by a rotating product tree. Histogram needs a second chain for its sum
+constraint. Randomised validation instead performs two weighted reductions
+and two chains for every task. Reducing the number of logical tests need
+not reduce the work on a packed ciphertext.
+
+We timed three passes per task using two concurrent single-process workers
+on a shared Intel Xeon Platinum 8573C host with a two-CPU quota. Each worker
+retained its keys across passes. Each pass encrypted four reports afresh
+and reused them across methods in fixed order. Batches of one and two are
+prefixes of the same four-report stream. Times accumulate per-report work,
+excluding intermediate checks. Results at different sizes are therefore
+paired. The first report is valid and the second invalid. The unvalidated
+baseline applies the same output mapping and summation to every report,
+including invalid ones. It measures the cost saved by omitting validation
+and makes no input-integrity claim.
+
+\newpage
+\section*{Measured evaluator costs}
+\input{results.tex}
+\end{document}

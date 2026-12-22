@@ -1,0 +1,60 @@
+
+The table reports mean evaluator wall time in seconds per batch, with
+sample standard deviation across three passes. Evaluator time includes
+challenge sampling where applicable, plaintext preparation, rotations,
+masking, task decoding and accumulation.
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Task & Reports & Unvalidated & Deterministic & Randomised \\
+\midrule
+Count & 1 & $0.041 \pm 0.001$ & $4.830 \pm 0.061$ & $9.554 \pm 0.161$ \\
+ & 2 & $0.085 \pm 0.002$ & $9.849 \pm 0.321$ & $19.250 \pm 0.601$ \\
+ & 4 & $0.226 \pm 0.084$ & $21.485 \pm 2.513$ & $40.287 \pm 3.107$ \\
+\addlinespace
+Sum & 1 & $0.528 \pm 0.060$ & $6.008 \pm 0.650$ & $10.819 \pm 0.646$ \\
+ & 2 & $1.018 \pm 0.045$ & $11.712 \pm 0.865$ & $22.030 \pm 1.552$ \\
+ & 4 & $2.035 \pm 0.071$ & $23.386 \pm 1.452$ & $45.710 \pm 3.524$ \\
+\addlinespace
+SumVec & 1 & $0.650 \pm 0.201$ & $6.597 \pm 0.597$ & $12.094 \pm 1.636$ \\
+ & 2 & $1.278 \pm 0.455$ & $12.508 \pm 0.401$ & $23.538 \pm 1.888$ \\
+ & 4 & $2.442 \pm 0.803$ & $24.797 \pm 0.926$ & $45.694 \pm 2.036$ \\
+\addlinespace
+Histogram & 1 & $0.054 \pm 0.019$ & $11.774 \pm 1.606$ & $13.130 \pm 2.964$ \\
+ & 2 & $0.115 \pm 0.047$ & $23.747 \pm 1.976$ & $24.843 \pm 2.880$ \\
+ & 4 & $0.246 \pm 0.090$ & $46.227 \pm 2.570$ & $49.546 \pm 6.382$ \\
+\addlinespace
+\bottomrule
+\end{tabular}
+\end{center}
+
+For four reports, deterministic validation added between 21.26
+and 45.98 seconds per batch over the matched baseline across
+these tasks. The difference is computed within each pass. The raw data also
+record client encoding and encryption, and collector decryption and unpacking.
+Setup, key distribution, serialisation, network transfer and correctness
+checks are excluded from the timers.
+
+Every decrypted prefix, including the third report, matched an independent
+plaintext calculation in all 32,768 slots. The smallest measured remaining
+noise budget among the tabulated outputs was 81 bits. These observations
+do not establish a general correctness bound or measure rare false accepts.
+Each uncompressed SEAL input occupied 7,864,433 bytes. The unvalidated
+output had the same size. Modulus switching reduced each validated aggregate
+to 3,670,129 bytes. These sizes exclude evaluation keys and transport framing.
+
+\paragraph{Interpretation.}
+At four reports, randomised validation took longer on average for all four
+tasks. The clearest differences occur for Count, Sum and SumVec, where
+the deterministic method needs only one packed zero-test chain. Histogram
+uses two chains under either method, and the difference in means is small
+relative to the observed variability.
+
+The cost of validation dominates even at four reports. With at most eight
+active input slots, this layout uses very little of the available capacity.
+The measurements support functional feasibility for small batches. They
+provide no basis for a throughput claim at deployment scale. The fixed
+execution order, shared hardware and three repetitions limit comparisons
+between close timings. A direct speed comparison with Boolean FHE or Prio3
+would require matched workloads, hardware and measurement boundaries.

@@ -1,3 +1,5 @@
+#[path = "healthcare/prio.rs"]
+mod healthcare;
 use prio::codec::{Encode, ParameterizedDecode};
 use prio::vdaf::{prio3::*, Aggregatable, Aggregator, Client, Collector, Vdaf, VerifyTransition};
 use std::time::Instant;
@@ -80,6 +82,10 @@ fn sum_vec(n: usize, rep: usize) {
 
 fn main() {
     println!("task,rep,n,client,servers,collector,upload_bytes,exchange_bytes,output_bytes");
+    if std::env::args().nth(1).as_deref() == Some("--healthcare") {
+        healthcare::measure("cohort.csv");
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--sustained") {
         for rep in 0..10 {
             sum_vec(1024, rep);

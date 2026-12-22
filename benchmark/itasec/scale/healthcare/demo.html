@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One cohort, four policy questions</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f4ee;color:#153a38;font:16px/1.5 system-ui,sans-serif}main{max-width:1060px;margin:auto;padding:36px 24px}header{display:flex;justify-content:space-between;border-bottom:1px solid #acc1b7;padding-bottom:14px;gap:12px}
+small,header{font:600 12px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:1px}h1{font:normal clamp(35px,5vw,57px)/1.1 Georgia;margin:30px 0 12px;letter-spacing:-1.6px}p{margin:6px 0 18px}button{background:white;border:1px solid #b5c6bf;padding:13px 15px;border-radius:8px;font:inherit;color:inherit;cursor:pointer;text-align:left}button:hover{border-color:#006c5f}button[aria-pressed=true]{background:#144b47;color:white}nav{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:26px 0 14px}button b{display:block;font-size:13px}article{display:grid;grid-template-columns:1fr 1.4fr;gap:16px}section{border-radius:14px;background:white;padding:24px}section:first-child{background:#d6ecdf}strong{font:normal 80px/1.1 Georgia;display:block;margin:10px 0}h2{font-size:20px;margin:0 0 10px}.bar{display:grid;grid-template-columns:60px 1fr 34px;gap:12px;align-items:center;margin:15px 0}.bar i{height:13px;background:#568c7e;border-radius:3px}.bar i.active{background:#bd561e}.row{display:grid;grid-template-columns:1fr 1.4fr;gap:14px;border-top:1px solid #dfe6e2;padding:13px 0}.row span{color:#216858}.row .warn{color:#9e4217}#round{background:#f9ede2;font-size:14px}footer{margin-top:20px;font-size:13px;color:#44635c}#note{margin:14px 0 0;font-size:15px}#paths{margin-top:16px}#paths p{font-size:14px}
+@media(max-width:720px){article{grid-template-columns:1fr}nav{grid-template-columns:1fr 1fr}main{padding:18px 14px}.row{grid-template-columns:1fr;gap:4px}section{padding:18px}header{font-size:10px}}
+</style>
+<main><header><span>Private aggregation &nbsp; / &nbsp; Policy lab</span><span>4 hospitals · 10,000 synthetic records</span></header>
+<h1>One cohort, four policy questions</h1>
+<p>Who qualifies for a fictional subsidy? Every rule requires diabetes and no existing subsidy. Choose a question to see which data the hospitals need to send again.</p>
+<nav aria-label="Select policy">
+<button><b>01 · Original count</b>Over 60 · below €25k</button>
+<button><b>02 · Lower the age</b>Over 55 · below €25k</button>
+<button><b>03 · Age breakdown</b>Over 55 · below €25k</button>
+<button><b>04 · Raise the cap</b>Over 55 · below €30k</button>
+</nav>
+<div aria-live="polite">
+<article><section><small id="label"></small><strong id="total"></strong><p id="change"></p></section>
+<section><h2 id="chartTitle"></h2><div id="chart"></div><small>Patients by age · common scale</small></section></article>
+<section id="paths"><h2>Can the original upload answer this?</h2>
+<p>Each row starts with its own initial data. Orange indicates another round of hospital submissions.</p>
+<div id="methods"></div><button id="round">Show measured cost of another round</button><div id="note"></div></section></div>
+<footer>Interactive replay of verified results. This page runs no cryptography. The chart uses the broader Prio3 table to explain the cohort. A BFV count alone reveals no age breakdown. Payload sizes exclude transport. The study assumes trusted hospital encoding and independent processing roles.</footer></main>
+<script>
+const el=id=>document.getElementById(id), buttons=[...document.querySelectorAll('nav button')];
+const names=['56–60','61–69','70–79','80+'], base=[31,55,70,98], extra=[4,18,26,23];
+let selected=0;
+function select(q){
+selected=q;buttons.forEach((b,i)=>b.setAttribute('aria-pressed',i===q));
+const bins=base.map((v,i)=>q===3?v+extra[i]:q===0&&i===0?0:v);
+el('label').textContent=q===2?'Age breakdown · total eligible':'Eligible patients';
+el('total').textContent=bins.reduce((a,b)=>a+b);
+el('change').textContent=['The original count leaves the younger group unknown.','31 additional patients qualify when the age cutoff changes.','The same 254 patients are split into four groups.','71 more patients qualify than under the €25k cap for ages over 55.'][q];
+el('chartTitle').textContent='Who contributes to this result?';
+el('chart').innerHTML=bins.map((n,i)=>'<div class="bar"><span>'+names[i]+'</span><i class="'+((q===1&&i===0)||q===3?'active':'')+'" style="width:'+n/125*100+'%"></i><b>'+n+'</b></div>').join('');
+const rows=[['BFV · encrypted attributes','Yes, evaluate the requested rule over retained ciphertexts.'],['Prio3 · original count only',q?'New submissions required.':'Yes, the original count is available.'],['Prio3 · four age bands',q===3?'New submissions required.':'Yes, use the stored age bands.'],['Prio3 · age × income bands','Yes, sum the relevant cells of the eight-cell table.']];
+el('methods').innerHTML=rows.map(([name,detail])=>'<div class="row"><b>'+name+'</b><span class="'+(detail.startsWith('New')?'warn':'')+'">'+detail+'</span></div>').join('');
+el('round').hidden=!q;el('note').textContent=q?'':'The smallest initial hospital summary used 1,536 bytes across four hospitals. BFV uploaded 134,224,960 bytes once.';
+}
+buttons.forEach((b,i)=>b.onclick=()=>select(i));
+el('round').onclick=()=>el('note').textContent=selected===2?'A fresh four-band summary used 5,696 bytes from four hospitals or 4,160,000 bytes for 10,000 individual histogram reports.':'A new count used 1,536 bytes from four hospitals or 800,000 bytes for 10,000 individual reports. BFV required no new hospital input.';
+select(1);
+</script></html>

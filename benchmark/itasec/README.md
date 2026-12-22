@@ -1,4 +1,5 @@
 # Packed BFV validation for four Prio3-style tasks
+See the [larger batch study](scale/README.md) for 8–128 reports, Prio3 comparisons and local TCP measurements.
 
 This standalone experiment evaluates the complete arithmetic path from
 encoding a bit vector through aggregate decryption. It uses Microsoft SEAL

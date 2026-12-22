@@ -1,0 +1,13 @@
+[package]
+name = "itasec-prio-benchmark"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+prio = "=0.18.1-alpha.3"
+rand = "0.10"
+
+[[bin]]
+name = "measure"
+path = "measure.rs"

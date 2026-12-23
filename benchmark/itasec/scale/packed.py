@@ -64,7 +64,7 @@ def weighted(a, weights):
     return ev.multiply_plain(a, pack([w if w <= P // 2 else w - P for w in weights]))
 
 
-def validate(x, d, n, hist, mode):
+def validate(x, d, n, hist, mode, *, diagnostics=None):
     residual = mul(x, ev.sub_plain(x, one))
     if hist:
         extra = ev.sub_plain(reduce_slots(x, d), one)
@@ -92,6 +92,8 @@ def validate(x, d, n, hist, mode):
             checks.append(zero(mix))
         flag = mul(*checks)
     flag = weighted(flag, ([1] + [0] * (d - 1)) * n)
+    if diagnostics is not None:
+        diagnostics.append(flag)
     for k in (1, 2, 4):
         if k < d:
             flag = ev.add(flag, rotate(flag, -k))

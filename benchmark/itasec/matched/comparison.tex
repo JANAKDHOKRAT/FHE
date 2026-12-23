@@ -1,0 +1,47 @@
+% Insert into the evaluation section. Uses standard LaTeX.
+\paragraph{Matched arithmetic and Boolean evaluation.}
+We evaluated five implementations on the same ordered batches of four
+independently encrypted reports. Each mixed batch contained two valid
+reports and two invalid reports. Sum used four bits ($M=15$), SumVec
+contained two such values and Histogram used four buckets. We measured
+three mixed batches and one additional all-valid control per task and
+implementation. Every validity decision and aggregate matched the
+plaintext reference across the 80 runs. This check covers discrete
+inputs in $\{0,1,2,3\}$ and does not establish robustness to arbitrary
+malformed ciphertexts.
+
+\begin{table*}[ht]
+\centering\small
+\caption{Evaluator wall time in seconds per four-report batch, mean
+$\pm$ sample standard deviation across three mixed batches. Times include
+server-side conversion or packing, validation, masking and aggregation.
+Setup, serialisation and diagnostic decryption are excluded.}
+\begin{tabular}{lccccc}
+\hline
+Task & BFV det. & BFV rand. & BGV det. & BGV rand. & GINX \\
+\hline
+Count & $5.345 \pm 0.323$ & $10.198 \pm 0.377$ & $14.995 \pm 3.121$ & $20.774 \pm 0.149$ & $2.676 \pm 0.164$ \\
+Sum & $5.699 \pm 0.150$ & $11.021 \pm 0.851$ & $13.631 \pm 0.852$ & $25.118 \pm 1.350$ & $13.146 \pm 2.219$ \\
+SumVec & $6.296 \pm 0.652$ & $10.584 \pm 1.089$ & $13.768 \pm 0.732$ & $25.156 \pm 1.030$ & $24.554 \pm 0.707$ \\
+Histogram & $9.813 \pm 0.193$ & $10.858 \pm 1.227$ & $27.045 \pm 2.520$ & $27.526 \pm 1.232$ & $14.604 \pm 0.506$ \\
+\hline
+\end{tabular}
+\end{table*}
+
+We used Microsoft SEAL BFV ($N=32768$, $p=65537$) and OpenFHE 1.4.2
+BGV ($N=65536$, $p=786433$, requested depth 29, five large digits)
+and BinFHE (STD128, GINX). Both arithmetic variants use two independent
+combinations in randomised mode. The per-report ideal false-acceptance
+bound $p^{-2}$ therefore differs between fields. The arithmetic evaluator
+isolates one slot block per report and processes all four blocks together.
+The Boolean evaluator switches each input to the working dimension,
+checks its discrete encoding and sums masked words using binary adders.
+
+GINX had the lowest mean evaluator time for Count and the smallest
+input payload across tasks. Deterministic BFV had the lowest mean time
+for the other three tasks. For SumVec it took 6.30 seconds versus
+24.55 seconds for GINX, at a cost of 7,864,433 versus 65,813 bytes
+per report. BGV used 32,512,429 bytes per report in this configuration.
+The measurements compare specific library implementations and parameter
+choices. Larger batches, different domains and different soundness
+requirements may change their relative costs.
